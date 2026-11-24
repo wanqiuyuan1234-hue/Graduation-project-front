@@ -1,5 +1,6 @@
 node_modules
 .next
+.next.bak-*
 .git
 .idea
 .vscode
@@ -10,3 +11,10 @@ db
 download
 tool-results
 agent-ctx
+server.log
+tsconfig.tsbuildinfo
+
+# 密钥不进构建上下文（构建期变量通过 --build-arg 注入）
+.env
+.env.*
+!.env.example
