@@ -145,6 +145,9 @@ export function KnowledgeBasePage() {
         <p className="mt-1 text-[13px] text-muted-foreground">
           {reposError ?? "请先运行后端建库脚本，或在知识库中拉取仓库"}
         </p>
+        <div className="mt-5">
+          <PullRepoDialog />
+        </div>
       </div>
     );
   }

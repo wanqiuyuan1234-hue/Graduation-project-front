@@ -68,6 +68,8 @@ next-env.d.ts
 /tool-results/
 .screenshots/
 /skills/
+# Trae IDE 会话附件与 MCP 工具 schema 缓存（自动生成，不入库）
+/.trae/attachments/
 
 # 打包归档文件
 *.tar
