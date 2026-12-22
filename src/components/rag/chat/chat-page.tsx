@@ -1,6 +1,6 @@
 "use client";
 
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import { motion } from "framer-motion";
 import {
   Bug,
@@ -21,7 +21,14 @@ import {
   Square,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { CHAT_SUGGESTIONS } from "@/lib/rag/mock-data";
 import type {
   ChatMessage,
@@ -75,9 +82,57 @@ import { SessionSidebar } from "./session-sidebar";
 import { MessageHistory } from "./message-history";
 import { MessageEditor } from "./message-editor";
 
-type ContentPart =
-  | { type: "text"; value: string }
-  | { type: "cite"; index: number };
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
+
+/**
+ * 把正文里的 [n] 引用标记原地替换成行内 <cite> 节点。
+ * 整段 Markdown 只渲染一次、角标留在段落内部，后面的中文标点才不会
+ * 被拆成独立段落而跑到下一行行首；代码块和行内代码里的 [n] 保持原样。
+ */
+function rehypeCitationMarks() {
+  return (tree: HastNode) => {
+    const walk = (node: HastNode) => {
+      if (!node.children) return;
+      if (
+        node.type === "element" &&
+        (node.tagName === "pre" || node.tagName === "code")
+      ) {
+        return;
+      }
+      const next: HastNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string" && /\[\d+\]/.test(child.value)) {
+          for (const segment of child.value.split(/(\[\d+\])/)) {
+            const matched = /^\[(\d+)\]$/.exec(segment);
+            if (matched) {
+              next.push({
+                type: "element",
+                tagName: "cite",
+                properties: {},
+                children: [{ type: "text", value: matched[1] }],
+              });
+            } else if (segment) {
+              next.push({ type: "text", value: segment });
+            }
+          }
+        } else {
+          walk(child);
+          next.push(child);
+        }
+      }
+      node.children = next;
+    };
+    walk(tree);
+  };
+}
+
+const CITATION_PLUGINS = [rehypeCitationMarks] as ReactMarkdownOptions["rehypePlugins"];
 
 const LANGUAGE_SET = new Set<string>([
   "typescript",
@@ -89,24 +144,6 @@ const LANGUAGE_SET = new Set<string>([
   "rust",
   "java",
 ]);
-
-function parseCitations(content: string): ContentPart[] {
-  const parts: ContentPart[] = [];
-  const regex = /\[(\d+)\]/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push({ type: "text", value: content.slice(lastIndex, match.index) });
-    }
-    parts.push({ type: "cite", index: parseInt(match[1], 10) });
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < content.length) {
-    parts.push({ type: "text", value: content.slice(lastIndex) });
-  }
-  return parts;
-}
 
 /**
  * Format a chat message timestamp ("YYYY-MM-DD HH:mm:ss") into a short label
@@ -188,27 +225,32 @@ function MessageContent({
   message: ChatMessage;
   onCite: (i: number) => void;
 }) {
-  const parts = useMemo(
-    () => parseCitations(message.content),
-    [message.content],
-  );
-  return (
-    <div className="prose-chat">
-      {parts.map((p, i) =>
-        p.type === "text" ? (
-          <ReactMarkdown key={i}>{p.value}</ReactMarkdown>
-        ) : (
+  // 引用角标由 rehypeCitationMarks 注入为行内 <cite>，这里只负责把它渲染成按钮，
+  // 保证角标与前后文字、标点始终在同一行内。
+  const components = useMemo(
+    () => ({
+      cite: ({ children }: { children?: ReactNode }) => {
+        const label = String(children ?? "").trim();
+        return (
           <button
-            key={i}
             type="button"
             className="citation-badge"
-            onClick={() => onCite(p.index)}
-            aria-label={`查看引用 ${p.index}`}
+            onClick={() => onCite(Number(label))}
+            aria-label={`查看引用 ${label}`}
           >
-            {p.index}
+            {label}
           </button>
-        ),
-      )}
+        );
+      },
+    }),
+    [onCite],
+  );
+
+  return (
+    <div className="prose-chat">
+      <ReactMarkdown rehypePlugins={CITATION_PLUGINS} components={components}>
+        {message.content}
+      </ReactMarkdown>
     </div>
   );
 }
